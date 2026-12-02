@@ -1,0 +1,6 @@
+/target/
+/dist/
+*.pdf
+.env
+analysis_report.md
+security_report.txt
