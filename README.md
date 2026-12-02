@@ -55,7 +55,7 @@ From Windows with WSL (Rust installed inside WSL):
 wsl -e bash scripts/build-linux-wsl.sh
 ```
 
-CI (`.github/workflows/build.yml`) builds Windows and Linux release binaries on push.
+CI template: `ci/github-build.yml` (move to `.github/workflows/` to enable GitHub Actions).
 
 ---
 
