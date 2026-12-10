@@ -12,10 +12,12 @@ Local-host security audit CLI for **Windows** and **Linux**.
 | **Watch** | Default (no subcommand); `mode: watch` in `SecurityPlan.md` | Windows, Linux | PDF rewritten each interval + console deltas |
 | **Collect** | `security_tool collect` | **Linux only** | Plain-text telemetry (`security_report.txt`) |
 | **Analyst** | `security_tool analyst` | Windows, Linux | Markdown analysis (`analysis_report.md`) |
+| **Taskdetail** | `security_tool taskdetail --pid` / `--name` | Windows, Linux | Console process tree + resources (optional file) |
 
 - **Scan / Watch** use `SecurityPlan.md` (YAML frontmatter + ASVS body). No `scan`/`watch` CLI subcommands — switch via `mode` in the plan.
 - **Collect** streams Modules A–F (`collect_spec.md`) for external LLM analysis. No on-host CVE matching.
 - **Analyst** sends a collect report to Ollama or an OpenAI-compatible API (`.env` + optional `security.md`).
+- **Taskdetail** shows one process (by PID or name) with parent chain, subprocesses, CPU/memory/threads, and a subtree rollup.
 
 ---
 
@@ -151,6 +153,27 @@ Windows binary works the same if the report file is available:
 | `LLM_ALLOW_REMOTE` | `1`/`true` to allow non-localhost LLM (same as `--allow-remote-llm`) |
 
 Telemetry is scrubbed for common secret patterns before send. Prefer local Ollama on sensitive hosts. Uses `./security.md` when present; otherwise a built-in prompt. Prints analysis to stdout and writes Markdown to `--output` (default `analysis_report.md`). On Unix, report files are set to mode `0600`.
+
+### 5. Taskdetail mode (process lineage + resources)
+
+```powershell
+# Windows — by PID or name (exactly one required)
+.\dist\security_tool-windows-x86_64.exe taskdetail --pid 1234
+.\dist\security_tool-windows-x86_64.exe taskdetail --name chrome
+.\dist\security_tool-windows-x86_64.exe taskdetail --name svchost --output .\taskdetail.txt
+```
+
+```bash
+# Linux
+./dist/security_tool-linux-x86_64 taskdetail --pid 1234
+./dist/security_tool-linux-x86_64 taskdetail --name nginx
+./dist/security_tool-linux-x86_64 taskdetail --name chrome --output ./taskdetail.txt
+```
+
+- Expands **parents** to the root and all **descendants**/subprocesses.
+- Prints aligned ROLE / PID / NAME / USER / CPU% / MEMORY / THR plus a summary (`related_pids`, subtree resource totals).
+- `--name` is a case-insensitive substring; each match gets its own table + summary.
+- Optional `--output` writes the same Unicode text (Unix mode `0600`).
 
 ### Typical Linux workflow (collect → analyst)
 

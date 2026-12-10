@@ -8,6 +8,7 @@ mod report;
 mod scan;
 mod scrub;
 mod sensitive_ports;
+mod taskdetail;
 mod watch;
 
 use std::env;
@@ -22,7 +23,7 @@ use plan::{load_plan, RunMode};
 #[derive(Debug, Parser)]
 #[command(
     name = "security_tool",
-    about = "Local host security audit CLI (OWASP ASVS-mapped host controls: partial V1/V7/V9/V10/V14). Mode and checks come from SecurityPlan.md; use `collect` for Linux telemetry and `analyst` for LLM analysis."
+    about = "Local host security audit CLI (OWASP ASVS-mapped host controls: partial V1/V7/V9/V10/V14). Mode and checks come from SecurityPlan.md; use `collect` for Linux telemetry, `analyst` for LLM analysis, and `taskdetail` for process lineage + resources."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -52,6 +53,23 @@ enum Commands {
         /// Allow sending scrubbed telemetry to a non-localhost LLM endpoint
         #[arg(long, default_value_t = false)]
         allow_remote_llm: bool,
+    },
+    /// Show one process with parents, subprocesses, and resource usage
+    #[command(group(
+        clap::ArgGroup::new("target")
+            .required(true)
+            .args(["pid", "name"])
+    ))]
+    Taskdetail {
+        /// Target process ID
+        #[arg(long)]
+        pid: Option<u32>,
+        /// Target process name (case-insensitive substring; expands each match)
+        #[arg(long)]
+        name: Option<String>,
+        /// Optional path to write the same report text
+        #[arg(long)]
+        output: Option<PathBuf>,
     },
 }
 
@@ -99,6 +117,9 @@ fn run() -> Result<ExitCode> {
             allow_remote_llm,
         }) => {
             return analyst::run(&report, &output, allow_remote_llm);
+        }
+        Some(Commands::Taskdetail { pid, name, output }) => {
+            return taskdetail::run(pid, name, output.as_deref());
         }
         None => {}
     }

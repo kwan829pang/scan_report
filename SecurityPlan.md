@@ -36,7 +36,7 @@ watch:
 | Target host | localhost (machine under test) |
 | OS | Windows / Linux |
 | Target ASVS level | Level 2 **host-mapped subset** (includes Level 1 host items only) |
-| Mode | `scan` or `watch` (see frontmatter) |
+| Mode | `scan` or `watch` (see frontmatter); process lineage/resources via CLI `taskdetail` |
 | Report | path in `output` |
 
 ## 1. Automated host checks → ASVS mapping
