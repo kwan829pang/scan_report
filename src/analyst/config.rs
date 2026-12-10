@@ -31,6 +31,8 @@ pub struct LlmConfig {
     pub base_url: String,
     pub model: String,
     pub api_key: Option<String>,
+    /// True when base URL is loopback (127.0.0.1 / localhost / ::1).
+    pub is_local: bool,
 }
 
 impl LlmConfig {
@@ -71,11 +73,47 @@ impl LlmConfig {
             bail!("LLM_API_KEY is required when LLM_PROVIDER=openai");
         }
 
+        let is_local = is_local_base_url(&base_url);
+
         Ok(Self {
             provider,
             base_url,
             model,
             api_key,
+            is_local,
         })
+    }
+}
+
+pub fn is_local_base_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("127.0.0.1")
+        || lower.contains("localhost")
+        || lower.contains("[::1]")
+        || lower.contains("://::1")
+}
+
+pub fn remote_llm_allowed(cli_allow: bool) -> bool {
+    if cli_allow {
+        return true;
+    }
+    matches!(
+        env::var("LLM_ALLOW_REMOTE")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_urls() {
+        assert!(is_local_base_url("http://127.0.0.1:11434/v1"));
+        assert!(is_local_base_url("http://localhost:11434/v1"));
+        assert!(!is_local_base_url("https://api.openai.com/v1"));
     }
 }

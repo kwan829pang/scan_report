@@ -11,13 +11,29 @@ pub fn is_denied_path(path: &Path) -> bool {
     if matches!(
         name.as_str(),
         ".env"
+            | ".env.local"
+            | ".env.production"
             | "id_rsa"
             | "id_ed25519"
             | "id_ecdsa"
             | "id_dsa"
+            | "id_rsa.bak"
+            | "id_ed25519.bak"
             | "credentials"
             | "credentials.csv"
-            | ".aws/credentials"
+            | "credentials.json"
+            | "service-account.json"
+            | "application_default_credentials.json"
+            | "token"
+            | "token.json"
+            | "access-token"
+            | "accesstokens.json"
+            | "secret.yaml"
+            | "secret.yml"
+            | "secrets.yaml"
+            | "secrets.yml"
+            | "kubeconfig"
+            | ".dockercfg"
     ) {
         return true;
     }
@@ -25,14 +41,22 @@ pub fn is_denied_path(path: &Path) -> bool {
     let s = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
     if s.ends_with("/.aws/credentials")
         || s.contains("/.aws/credentials")
-        || s.ends_with("/environ")
-            && (s.contains("/proc/") && s.contains("/environ"))
+        || (s.contains("/.azure/")
+            && (name.contains("token") || name.contains("credential")))
+        || (s.contains("/.config/gcloud/")
+            && (name.contains("credential") || name.contains("application_default")))
+        || s.contains("/var/run/secrets/kubernetes.io/")
+        || s.ends_with("/.docker/config.json")
+        || (s.ends_with("/environ") && s.contains("/proc/") && s.contains("/environ"))
     {
         return true;
     }
 
-    // Private key material by extension / name patterns
-    if name.ends_with(".pem") && (name.contains("key") || name.contains("private")) {
+    if name.ends_with(".pem")
+        || name.ends_with(".key")
+        || name.ends_with(".p12")
+        || name.ends_with(".pfx")
+    {
         return true;
     }
 
@@ -66,6 +90,11 @@ mod tests {
         assert!(is_denied_path(Path::new("/home/u/.ssh/id_rsa")));
         assert!(is_denied_path(Path::new("/home/u/.aws/credentials")));
         assert!(is_denied_path(Path::new("/proc/1/environ")));
+        assert!(is_denied_path(Path::new(
+            "/var/run/secrets/kubernetes.io/serviceaccount/token"
+        )));
+        assert!(is_denied_path(Path::new("/keys/app.pem")));
+        assert!(is_denied_path(Path::new("/sa/service-account.json")));
         assert!(!is_denied_path(Path::new("/etc/passwd")));
     }
 

@@ -171,17 +171,25 @@ impl PdfWriter {
         self.doc
             .save(&mut BufWriter::new(file))
             .context("failed to save PDF")?;
+        crate::io_protect::protect_report_file(path)?;
         Ok(())
     }
 }
 
 pub fn write_pdf(report: &ScanReport, path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("create output dir {}", parent.display()))?;
+        }
+    }
+
     let mut pdf = PdfWriter::new("Local Host Security Audit")?;
 
     pdf.heading("Local Host Security Audit Report");
     pdf.line(
         &format!(
-            "Host: {} | OS: {} | Mode: {} | ASVS {} L{}",
+            "Host: {} | OS: {} | Mode: {} | ASVS {} L{} (host-mapped)",
             report.hostname, report.os, report.mode, report.asvs_version, report.asvs_level
         ),
         10.0,
@@ -196,8 +204,28 @@ pub fn write_pdf(report: &ScanReport, path: &Path) -> Result<()> {
         false,
     );
     pdf.line(
-        "Evidence aligned to OWASP ASVS Level 1-2 (not a full certification).",
+        &format!("Plan SHA-256: {}", report.plan_sha256),
+        8.0,
+        false,
+    );
+    if !report.disabled_checks.is_empty() {
+        pdf.line(
+            &format!(
+                "WARNING: disabled checks: {}",
+                report.disabled_checks.join(", ")
+            ),
+            9.0,
+            true,
+        );
+    }
+    pdf.line(
+        "Scope: ASVS-mapped HOST controls (partial V1/V7/V9/V10/V14). Not a full app ASVS L1-L2 certification.",
         9.0,
+        false,
+    );
+    pdf.line(
+        "Protect this PDF (owner-restricted). Treat as sensitive security evidence (V7.3.3).",
+        8.0,
         false,
     );
     pdf.spacer();

@@ -22,11 +22,12 @@ watch:
   alert_on_firewall_change: true
 ---
 
-# Security Plan — OWASP ASVS 4.0.3 (Level 1–2)
+# Security Plan — OWASP ASVS 4.0.3 (host-mapped, partial L1–L2)
 
 > Local-host verification plan for Windows/Linux.
-> Automated checks gather **host evidence**; checkbox items below are the analyst action plan.
-> Mark `[x]` when verified. Tool does not replace a full application ASVS assessment.
+> Automated checks gather **host evidence** mapped to ASVS chapters V1 / V7 / V9 / V10 / V14 only.
+> Checkbox items below are the analyst action plan. Mark `[x]` when verified.
+> **This tool does not replace a full application ASVS Level 1–2 certification assessment.**
 
 ## 0. Engagement
 
@@ -34,7 +35,7 @@ watch:
 |-------|-------|
 | Target host | localhost (machine under test) |
 | OS | Windows / Linux |
-| Target ASVS level | Level 2 (includes Level 1) |
+| Target ASVS level | Level 2 **host-mapped subset** (includes Level 1 host items only) |
 | Mode | `scan` or `watch` (see frontmatter) |
 | Report | path in `output` |
 

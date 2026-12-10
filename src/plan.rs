@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -106,6 +107,8 @@ pub struct SecurityPlan {
     pub asvs_level: u8,
     pub checks: CheckFlags,
     pub watch: WatchConfig,
+    /// SHA-256 hex of the full plan file (integrity / audit trail).
+    pub plan_sha256: String,
 }
 
 fn default_true() -> bool {
@@ -130,6 +133,7 @@ fn default_asvs_level() -> u8 {
 
 pub fn load_plan(path: &Path) -> Result<SecurityPlan, PlanError> {
     let raw = fs::read_to_string(path)?;
+    let plan_sha256 = sha256_hex(raw.as_bytes());
     let (yaml, _body) = split_frontmatter(&raw)?;
     let fm: Frontmatter = serde_yaml::from_str(&yaml)?;
     let mode = match fm.mode.trim().to_ascii_lowercase().as_str() {
@@ -146,7 +150,39 @@ pub fn load_plan(path: &Path) -> Result<SecurityPlan, PlanError> {
         asvs_level: fm.asvs_level.clamp(1, 2),
         checks: fm.checks,
         watch: fm.watch,
+        plan_sha256,
     })
+}
+
+impl CheckFlags {
+    /// Names of checks set to false in the plan (empty when all enabled).
+    pub fn disabled_names(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.open_ports {
+            out.push("open_ports".into());
+        }
+        if !self.active_services {
+            out.push("active_services".into());
+        }
+        if !self.startup_services {
+            out.push("startup_services".into());
+        }
+        if !self.running_applications {
+            out.push("running_applications".into());
+        }
+        if !self.digital_signatures {
+            out.push("digital_signatures".into());
+        }
+        if !self.firewall_rules {
+            out.push("firewall_rules".into());
+        }
+        out
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn split_frontmatter(raw: &str) -> Result<(String, String), PlanError> {
@@ -182,5 +218,7 @@ checks:
         assert_eq!(fm.mode, "scan");
         assert!(!fm.checks.open_ports);
         assert!(body.starts_with("# Body"));
+        assert!(fm.checks.disabled_names().contains(&"open_ports".to_string()));
+        assert_eq!(sha256_hex(b"abc").len(), 64);
     }
 }

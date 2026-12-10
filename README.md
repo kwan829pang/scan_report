@@ -1,6 +1,8 @@
 # security_tool
 
-Local-host security audit CLI for **Windows** and **Linux** (OWASP ASVS 4.0.3 Level 1–2 aligned).
+Local-host security audit CLI for **Windows** and **Linux**.
+
+**Scope (important):** OWASP ASVS 4.0.3 **host-mapped** controls only (partial **V1 / V7 / V9 / V10 / V14**). This is **not** a full application ASVS Level 1–2 certification assessment. Auth, session, crypto-at-rest, API, and business-logic chapters remain out of scope (see `SecurityPlan.md` §7).
 
 ## Modes
 
@@ -130,6 +132,8 @@ cp .env.example .env   # set LLM_PROVIDER / LLM_MODEL / etc.
 
 ./dist/security_tool-linux-x86_64 analyst --report ./security_report.txt
 ./dist/security_tool-linux-x86_64 analyst --report ./security_report.txt --output ./analysis_report.md
+# Remote LLM (OpenAI-compatible) — explicit opt-in required:
+./dist/security_tool-linux-x86_64 analyst --report ./security_report.txt --allow-remote-llm
 ```
 
 Windows binary works the same if the report file is available:
@@ -144,8 +148,9 @@ Windows binary works the same if the report file is available:
 | `LLM_BASE_URL` | API base (Ollama default `http://127.0.0.1:11434/v1`) |
 | `LLM_MODEL` | Model name (required) |
 | `LLM_API_KEY` | Optional for Ollama; required for `openai` |
+| `LLM_ALLOW_REMOTE` | `1`/`true` to allow non-localhost LLM (same as `--allow-remote-llm`) |
 
-Uses `./security.md` when present; otherwise a built-in prompt. Prints analysis to stdout and writes Markdown to `--output` (default `analysis_report.md`).
+Telemetry is scrubbed for common secret patterns before send. Prefer local Ollama on sensitive hosts. Uses `./security.md` when present; otherwise a built-in prompt. Prints analysis to stdout and writes Markdown to `--output` (default `analysis_report.md`). On Unix, report files are set to mode `0600`.
 
 ### Typical Linux workflow (collect → analyst)
 
@@ -160,8 +165,11 @@ cp .env.example .env   # edit LLM_*
 ## Run notes
 
 - Default plan path is `SecurityPlan.md`. If missing in cwd, the tool also looks beside the executable.
-- Exit codes: `0` success / clean; `1` High/Critical ASVS findings; `2` runtime/config error.
+- Each scan/watch PDF embeds **plan SHA-256** and warns if checks are disabled in frontmatter.
+- Exit codes: `0` success / clean; `1` High/Critical findings; `2` runtime/config error.
 - Prefer Administrator / root for fuller service and firewall coverage.
+- Treat PDF/txt/Markdown outputs as sensitive evidence; store under restricted ACLs (V7.3.3).
+- Watch mode prints human `[DELTA]` lines and machine-parseable `[DELTA_JSON] {...}` for SIEM/shippers.
 
 ## Platform checks (scan / watch)
 

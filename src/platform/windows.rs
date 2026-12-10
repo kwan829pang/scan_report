@@ -5,8 +5,7 @@ use anyhow::{Context, Result};
 use sysinfo::System;
 
 use crate::model::{FirewallSnapshot, ListeningPort, ProcessInfo, ServiceInfo, StartupEntry};
-
-const SENSITIVE_PORTS: &[u16] = &[21, 23, 135, 139, 445, 3389, 5900, 1433, 3306, 5432, 6379, 27017];
+use crate::sensitive_ports;
 
 pub fn list_listening_ports() -> Result<Vec<ListeningPort>> {
     let output = Command::new("netstat")
@@ -354,7 +353,11 @@ fn shorten_publisher(subject: &str) -> String {
 }
 
 pub fn is_sensitive_port(port: u16) -> bool {
-    SENSITIVE_PORTS.contains(&port)
+    sensitive_ports::is_sensitive_port(port)
+}
+
+pub fn is_cleartext_http_port(port: u16) -> bool {
+    sensitive_ports::is_cleartext_http_port(port)
 }
 
 pub fn hostname() -> String {

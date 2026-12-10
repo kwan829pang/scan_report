@@ -1,24 +1,29 @@
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use chrono::Utc;
 
+use crate::io_protect;
 use crate::platform;
 
 pub struct ReportWriter {
     inner: BufWriter<File>,
+    path: PathBuf,
 }
 
 impl ReportWriter {
     pub fn create(path: &Path) -> Result<Self> {
+        io_protect::ensure_parent_dir(path)?;
         let file = File::create(path)
             .with_context(|| format!("create report {}", path.display()))?;
         let mut w = Self {
             inner: BufWriter::new(file),
+            path: path.to_path_buf(),
         };
         w.write_header()?;
+        io_protect::protect_report_file(path)?;
         Ok(w)
     }
 
@@ -80,6 +85,7 @@ impl ReportWriter {
 
     pub fn flush(&mut self) -> Result<()> {
         self.inner.flush()?;
+        io_protect::protect_report_file(&self.path)?;
         Ok(())
     }
 }

@@ -138,6 +138,10 @@ pub struct ScanReport {
     pub mode: String,
     pub asvs_version: String,
     pub asvs_level: u8,
+    /// SHA-256 (hex) of the SecurityPlan.md bytes used for this run.
+    pub plan_sha256: String,
+    /// Checks explicitly disabled in the plan frontmatter.
+    pub disabled_checks: Vec<String>,
     pub memory: Option<MemoryInfo>,
     pub disks: Vec<DiskVolumeInfo>,
     pub listening_ports: Vec<ListeningPort>,

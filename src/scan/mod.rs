@@ -7,12 +7,13 @@ mod startup;
 
 use chrono::Utc;
 
-use crate::model::ScanReport;
+use crate::model::{Finding, ScanReport, Severity};
 use crate::plan::SecurityPlan;
 use crate::platform;
 
 pub fn run_scan(plan: &SecurityPlan) -> ScanReport {
     let (memory, disks) = resources::collect();
+    let disabled_checks = plan.checks.disabled_names();
     let mut report = ScanReport {
         hostname: platform::hostname(),
         os: platform::os_label(),
@@ -20,6 +21,8 @@ pub fn run_scan(plan: &SecurityPlan) -> ScanReport {
         mode: plan.mode.as_str().to_string(),
         asvs_version: plan.asvs_version.clone(),
         asvs_level: plan.asvs_level,
+        plan_sha256: plan.plan_sha256.clone(),
+        disabled_checks: disabled_checks.clone(),
         memory,
         disks,
         listening_ports: Vec::new(),
@@ -30,6 +33,23 @@ pub fn run_scan(plan: &SecurityPlan) -> ScanReport {
         findings: Vec::new(),
         warnings: Vec::new(),
     };
+
+    if !disabled_checks.is_empty() {
+        report.warnings.push(format!(
+            "Plan disables checks: {} — report integrity may be incomplete",
+            disabled_checks.join(", ")
+        ));
+        report.findings.push(Finding {
+            check: "plan_integrity",
+            title: format!("Disabled checks in plan ({})", disabled_checks.len()),
+            detail: format!(
+                "The following automated checks were turned off: {}. A clean PDF with disabled checks is not equivalent to a full host audit.",
+                disabled_checks.join(", ")
+            ),
+            severity: Severity::Medium,
+            asvs_refs: vec!["V14.1.3", "V7.1.4"],
+        });
+    }
 
     if plan.checks.open_ports {
         let (ports, findings, warn) = ports::collect();

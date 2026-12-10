@@ -1,10 +1,13 @@
 mod analyst;
 mod collect;
+mod io_protect;
 mod model;
 mod plan;
 mod platform;
 mod report;
 mod scan;
+mod scrub;
+mod sensitive_ports;
 mod watch;
 
 use std::env;
@@ -19,7 +22,7 @@ use plan::{load_plan, RunMode};
 #[derive(Debug, Parser)]
 #[command(
     name = "security_tool",
-    about = "Local host security audit CLI for Windows and Linux (OWASP ASVS L1–2 aligned). Mode and checks come from SecurityPlan.md; use `collect` for Linux telemetry and `analyst` for LLM analysis."
+    about = "Local host security audit CLI (OWASP ASVS-mapped host controls: partial V1/V7/V9/V10/V14). Mode and checks come from SecurityPlan.md; use `collect` for Linux telemetry and `analyst` for LLM analysis."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -46,6 +49,9 @@ enum Commands {
         /// Path for the Markdown analysis output
         #[arg(long, default_value = "analysis_report.md")]
         output: PathBuf,
+        /// Allow sending scrubbed telemetry to a non-localhost LLM endpoint
+        #[arg(long, default_value_t = false)]
+        allow_remote_llm: bool,
     },
 }
 
@@ -87,8 +93,12 @@ fn run() -> Result<ExitCode> {
 
     match cli.command {
         Some(Commands::Collect { output }) => return collect::run_collect(&output),
-        Some(Commands::Analyst { report, output }) => {
-            return analyst::run(&report, &output);
+        Some(Commands::Analyst {
+            report,
+            output,
+            allow_remote_llm,
+        }) => {
+            return analyst::run(&report, &output, allow_remote_llm);
         }
         None => {}
     }
@@ -98,14 +108,22 @@ fn run() -> Result<ExitCode> {
         load_plan(&plan_path).with_context(|| format!("load plan {}", plan_path.display()))?;
     let output = PathBuf::from(&security_plan.output);
 
+    let disabled = security_plan.checks.disabled_names();
     println!(
-        "Platform: {} | Plan: {} (mode={}, asvs={} L{})",
+        "Platform: {} | Plan: {} (mode={}, asvs={} L{}, plan_sha256={})",
         std::env::consts::OS,
         plan_path.display(),
         security_plan.mode.as_str(),
         security_plan.asvs_version,
-        security_plan.asvs_level
+        security_plan.asvs_level,
+        &security_plan.plan_sha256[..12.min(security_plan.plan_sha256.len())]
     );
+    if !disabled.is_empty() {
+        eprintln!(
+            "warning: plan disables checks: {} — incomplete audit surface",
+            disabled.join(", ")
+        );
+    }
 
     match security_plan.mode {
         RunMode::Scan => {
