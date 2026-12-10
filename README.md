@@ -13,11 +13,13 @@ Local-host security audit CLI for **Windows** and **Linux**.
 | **Collect** | `security_tool collect` | **Linux only** | Plain-text telemetry (`security_report.txt`) |
 | **Analyst** | `security_tool analyst` | Windows, Linux | Markdown analysis (`analysis_report.md`) |
 | **Taskdetail** | `security_tool taskdetail --pid` / `--name` | Windows, Linux | Console process tree + resources (optional file) |
+| **Memory** | `security_tool memory` / `memory --heap --pid` | Windows, Linux | Clipboard risk labels (no plaintext) or heap/VMA usage |
 
 - **Scan / Watch** use `SecurityPlan.md` (YAML frontmatter + ASVS body). No `scan`/`watch` CLI subcommands — switch via `mode` in the plan.
 - **Collect** streams Modules A–F (`collect_spec.md`) for external LLM analysis. No on-host CVE matching.
 - **Analyst** sends a collect report to Ollama or an OpenAI-compatible API (`.env` + optional `security.md`).
 - **Taskdetail** shows one process (by PID or name) with parent chain, subprocesses, CPU/memory/threads, and a subtree rollup.
+- **Memory** classifies clipboard risk without printing content (clears by default; `--keep` to retain), or with `--heap --pid` prints process memory **usage/region metadata** only (no content dump).
 
 ---
 
@@ -174,6 +176,32 @@ Telemetry is scrubbed for common secret patterns before send. Prefer local Ollam
 - Prints aligned ROLE / PID / NAME / USER / CPU% / MEMORY / THR plus a summary (`related_pids`, subtree resource totals).
 - `--name` is a case-insensitive substring; each match gets its own table + summary.
 - Optional `--output` writes the same Unicode text (Unix mode `0600`).
+
+### 6. Memory mode (clipboard risk / heap usage)
+
+```powershell
+# Windows — clipboard risk (never prints clipboard plaintext; clears unless --keep)
+.\dist\security_tool-windows-x86_64.exe memory
+.\dist\security_tool-windows-x86_64.exe memory --keep
+
+# Heap / VMA usage for a PID (metadata only), then interactive range usage
+.\dist\security_tool-windows-x86_64.exe memory --heap --pid 1234
+# Non-interactive range usage (hex START END)
+.\dist\security_tool-windows-x86_64.exe memory --heap --pid 1234 --usage 0x7ffe0000 0x7ffe1000
+```
+
+```bash
+# Linux
+./dist/security_tool-linux-x86_64 memory
+./dist/security_tool-linux-x86_64 memory --keep
+./dist/security_tool-linux-x86_64 memory --heap --pid 1234
+./dist/security_tool-linux-x86_64 memory --heap --pid 1234 --usage 0x7ffe0000 0x7ffe1000
+```
+
+- Clipboard path reports `status` / `length_chars` / `findings` / `risk` only; exit `1` on medium/high findings.
+- `--heap --pid` prints working set + region table, then prompts `heap range (start-end hex, or q):` for overlap/usage detail.
+- `--heap --pid --usage START END` skips the prompt and prints range usage for the given hex addresses.
+- Does **not** dump clipboard plaintext or process memory bytes/strings.
 
 ### Typical Linux workflow (collect → analyst)
 

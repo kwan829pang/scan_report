@@ -1,6 +1,7 @@
 mod analyst;
 mod collect;
 mod io_protect;
+mod memory;
 mod model;
 mod plan;
 mod platform;
@@ -23,7 +24,7 @@ use plan::{load_plan, RunMode};
 #[derive(Debug, Parser)]
 #[command(
     name = "security_tool",
-    about = "Local host security audit CLI (OWASP ASVS-mapped host controls: partial V1/V7/V9/V10/V14). Mode and checks come from SecurityPlan.md; use `collect` for Linux telemetry, `analyst` for LLM analysis, and `taskdetail` for process lineage + resources."
+    about = "Local host security audit CLI (OWASP ASVS-mapped host controls: partial V1/V7/V9/V10/V14). Mode and checks come from SecurityPlan.md; use `collect` for Linux telemetry, `analyst` for LLM analysis, `taskdetail` for process lineage + resources, and `memory` for clipboard risk / heap usage."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -68,6 +69,24 @@ enum Commands {
         #[arg(long)]
         name: Option<String>,
         /// Optional path to write the same report text
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Clipboard risk classification (no plaintext) or process heap/VMA usage
+    Memory {
+        /// Keep clipboard after risk check (clipboard path only)
+        #[arg(long, default_value_t = false)]
+        keep: bool,
+        /// Show process heap / VMA usage instead of clipboard check
+        #[arg(long, default_value_t = false)]
+        heap: bool,
+        /// Target PID (required with --heap)
+        #[arg(long)]
+        pid: Option<u32>,
+        /// Non-interactive heap range usage: start and end hex addresses (requires --heap)
+        #[arg(long, num_args = 2, value_names = ["START", "END"])]
+        usage: Option<Vec<String>>,
+        /// Write range dump text to this file (requires --heap --usage)
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -120,6 +139,15 @@ fn run() -> Result<ExitCode> {
         }
         Some(Commands::Taskdetail { pid, name, output }) => {
             return taskdetail::run(pid, name, output.as_deref());
+        }
+        Some(Commands::Memory {
+            keep,
+            heap,
+            pid,
+            usage,
+            output,
+        }) => {
+            return memory::run(keep, heap, pid, usage, output.as_deref());
         }
         None => {}
     }

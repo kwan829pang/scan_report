@@ -370,3 +370,139 @@ pub fn os_label() -> String {
         System::os_version().unwrap_or_else(|| "unknown".to_string())
     )
 }
+
+/// Working-set / private-bytes style summary (query rights only; no content read).
+pub fn process_memory_summary(pid: u32) -> Result<crate::platform::ProcessMemorySummary> {
+    use crate::platform::ProcessMemorySummary;
+    use sysinfo::{Pid, ProcessesToUpdate};
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let name = sys
+        .process(Pid::from_u32(pid))
+        .map(|p| p.name().to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("pid-{pid}"));
+
+    // SAFETY: OpenProcess/GetProcessMemoryInfo/CloseHandle with limited query rights.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            anyhow::bail!("OpenProcess failed for pid={pid} (missing process or access denied)");
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let ok = GetProcessMemoryInfo(
+            handle,
+            &mut counters,
+            std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        );
+        CloseHandle(handle);
+        if ok == 0 {
+            anyhow::bail!("GetProcessMemoryInfo failed for pid={pid}");
+        }
+        Ok(ProcessMemorySummary {
+            pid,
+            name,
+            working_set_bytes: counters.WorkingSetSize as u64,
+            virtual_bytes: counters.PagefileUsage as u64,
+        })
+    }
+}
+
+/// Walk VA regions via VirtualQueryEx (metadata only; no ReadProcessMemory).
+pub fn list_memory_regions(pid: u32) -> Result<Vec<crate::platform::MemoryRegion>> {
+    use crate::platform::MemoryRegion;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Memory::{
+        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_FREE,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION};
+
+    // SAFETY: query-only process handle + VirtualQueryEx region walk.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid);
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            anyhow::bail!("OpenProcess failed for pid={pid} (missing process or access denied)");
+        }
+
+        let mut regions = Vec::new();
+        let mut address: usize = 0;
+        loop {
+            let mut mbi: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+            let got = VirtualQueryEx(
+                handle,
+                address as *const _,
+                &mut mbi,
+                std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+            );
+            if got == 0 {
+                break;
+            }
+            if mbi.State != MEM_FREE {
+                let start = mbi.BaseAddress as u64;
+                let end = start.saturating_add(mbi.RegionSize as u64);
+                regions.push(MemoryRegion {
+                    start,
+                    end,
+                    protect: protect_label(mbi.Protect),
+                    state: state_type_label(mbi.State, mbi.Type),
+                });
+            }
+            let next = (mbi.BaseAddress as usize).saturating_add(mbi.RegionSize);
+            if next <= address {
+                break;
+            }
+            address = next;
+        }
+        CloseHandle(handle);
+        Ok(regions)
+    }
+}
+
+fn protect_label(protect: u32) -> String {
+    use windows_sys::Win32::System::Memory::{
+        PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
+        PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
+    };
+    let base = protect & 0xff;
+    match base {
+        PAGE_NOACCESS => "---".into(),
+        PAGE_READONLY => "r--".into(),
+        PAGE_READWRITE => "rw-".into(),
+        PAGE_WRITECOPY => "rwc".into(),
+        PAGE_EXECUTE => "--x".into(),
+        PAGE_EXECUTE_READ => "r-x".into(),
+        PAGE_EXECUTE_READWRITE => "rwx".into(),
+        PAGE_EXECUTE_WRITECOPY => "rwx".into(),
+        0 => "n/a".into(),
+        _ => format!("0x{protect:x}"),
+    }
+}
+
+fn state_type_label(state: u32, ty: u32) -> String {
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEM_RESERVE,
+    };
+    let s = if state & MEM_COMMIT != 0 {
+        "COMMIT"
+    } else if state & MEM_RESERVE != 0 {
+        "RESERVE"
+    } else {
+        "OTHER"
+    };
+    let t = if ty & MEM_IMAGE != 0 {
+        "IMAGE"
+    } else if ty & MEM_MAPPED != 0 {
+        "MAPPED"
+    } else if ty & MEM_PRIVATE != 0 {
+        "PRIVATE"
+    } else {
+        "UNKNOWN"
+    };
+    format!("{s}/{t}")
+}

@@ -367,3 +367,88 @@ pub fn os_label() -> String {
         System::os_version().unwrap_or_else(|| "unknown".to_string())
     )
 }
+
+/// Process RSS/VSZ-style summary from `/proc` + sysinfo name (no memory content).
+pub fn process_memory_summary(pid: u32) -> Result<crate::platform::ProcessMemorySummary> {
+    use crate::platform::ProcessMemorySummary;
+    use sysinfo::{Pid, ProcessesToUpdate};
+
+    let status_path = format!("/proc/{pid}/status");
+    let status = fs::read_to_string(&status_path)
+        .with_context(|| format!("read {status_path} (process missing or inaccessible)"))?;
+
+    let mut rss_kb: u64 = 0;
+    let mut size_kb: u64 = 0;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            rss_kb = parse_status_kb(rest);
+        } else if let Some(rest) = line.strip_prefix("VmSize:") {
+            size_kb = parse_status_kb(rest);
+        }
+    }
+
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let name = sys
+        .process(Pid::from_u32(pid))
+        .map(|p| p.name().to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("pid-{pid}"));
+
+    Ok(ProcessMemorySummary {
+        pid,
+        name,
+        working_set_bytes: rss_kb.saturating_mul(1024),
+        virtual_bytes: size_kb.saturating_mul(1024),
+    })
+}
+
+fn parse_status_kb(rest: &str) -> u64 {
+    rest.split_whitespace()
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+/// List mapped regions from `/proc/<pid>/maps` (metadata only; never reads `/proc/<pid>/mem`).
+pub fn list_memory_regions(pid: u32) -> Result<Vec<crate::platform::MemoryRegion>> {
+    use crate::platform::MemoryRegion;
+
+    let maps_path = format!("/proc/{pid}/maps");
+    let maps = fs::read_to_string(&maps_path)
+        .with_context(|| format!("read {maps_path} (process missing or inaccessible)"))?;
+
+    let mut regions = Vec::new();
+    for line in maps.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(range) = parts.next() else {
+            continue;
+        };
+        let Some(perms) = parts.next() else {
+            continue;
+        };
+        let Some((start_s, end_s)) = range.split_once('-') else {
+            continue;
+        };
+        let Ok(start) = u64::from_str_radix(start_s, 16) else {
+            continue;
+        };
+        let Ok(end) = u64::from_str_radix(end_s, 16) else {
+            continue;
+        };
+        let pathname = parts.nth(3).unwrap_or("");
+        let state = if pathname.is_empty() {
+            "ANON".to_string()
+        } else if pathname.starts_with('[') {
+            pathname.to_string()
+        } else {
+            "FILE".to_string()
+        };
+        regions.push(MemoryRegion {
+            start,
+            end,
+            protect: perms.to_string(),
+            state,
+        });
+    }
+    Ok(regions)
+}
